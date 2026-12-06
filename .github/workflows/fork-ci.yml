@@ -8,8 +8,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04]
-        cpu: [default, max]
+        os: [ubuntu-latest]
+        cpu: ['max', 'max 1G', 'Haswell-v4', 'default 1G']
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -20,34 +20,14 @@ jobs:
           lsb_release -ds; dpkg --print-architecture; dpkg -s busybox-static | grep -i '^Architecture\|^Version'; qemu-system-x86_64 --version | head -1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - if: matrix.cpu == 'max'
-        run: sed -i 's/-machine q35,accel=tcg /-machine q35,accel=tcg -cpu max /' examples/qemu.sh && git diff
+      - run: |
+          set -- ${{ matrix.cpu }}
+          if [ "$1" != default ]; then sed -i "s/-machine q35,accel=tcg /-machine q35,accel=tcg -cpu $1 /" examples/qemu.sh; fi
+          if [ -n "${2:-}" ]; then sed -i "s/memory=512M/memory=$2/" examples/qemu.sh; fi
+          sed -i 's|^    timeout --foreground --kill-after=5s 120s "\$qemu"|    ls -l "$work/initramfs.gz"; gzip -dc "$work/initramfs.gz" \| wc -c\n&|' examples/qemu.sh
+          git diff
       - run: timeout 900 ./examples/qemu-single/run.sh 2>&1 | tail -40
         shell: bash -o pipefail {0}
       - if: always()
         run: timeout 900 ./examples/qemu-multi/run.sh 2>&1 | tail -40
         shell: bash -o pipefail {0}
-  nixos:
-    runs-on: ubuntu-latest
-    container:
-      image: nixos/nix:latest
-      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined
-    steps:
-      - run: echo 'experimental-features = nix-command flakes' >> /etc/nix/nix.conf; ls -l /bin/bash /usr/bin/env /bin/sh || true
-      - run: |
-          git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" src
-          cd src
-          nix-shell -p cargo rustc pkg-config openssl fuse3 python3 gcc attr util-linux --run '
-            set -x
-            rustc --version
-            cargo build --locked --release -p mcpfs-fusefs
-            mkdir -p /tmp/m
-            target/release/mcpfs-fusefs mount stdio:// /tmp/m -- python3 tests/mcp_server.py > /tmp/d.log 2>&1 &
-            for i in $(seq 100); do mountpoint -q /tmp/m && break; sleep 0.2; done
-            mountpoint /tmp/m || { cat /tmp/d.log; exit 1; }
-            head -1 /tmp/m/tools/do_stuff
-            /tmp/m/tools/do_stuff --foo 7; echo "rc=$?"
-            /tmp/m/search stuff; echo "rc=$?"
-            bash /tmp/m/tools/do_stuff --foo 7; echo "rc=$?"
-            fusermount3 -u /tmp/m || umount /tmp/m
-          '
