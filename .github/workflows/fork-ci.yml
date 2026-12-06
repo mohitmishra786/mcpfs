@@ -8,8 +8,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        cpu: ['max', 'max 1G', 'Haswell-v4', 'default 1G']
+        os: [ubuntu-latest, ubuntu-24.04]
+        cpu: ['max', 'default', 'max 768M']
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -25,9 +25,10 @@ jobs:
           if [ "$1" != default ]; then sed -i "s/-machine q35,accel=tcg /-machine q35,accel=tcg -cpu $1 /" examples/qemu.sh; fi
           if [ -n "${2:-}" ]; then sed -i "s/memory=512M/memory=$2/" examples/qemu.sh; fi
           sed -i 's|^    timeout --foreground --kill-after=5s 120s "\$qemu"|    ls -l "$work/initramfs.gz"; gzip -dc "$work/initramfs.gz" \| wc -c\n&|' examples/qemu.sh
+          sed -i 's/loglevel=4/loglevel=7/' examples/qemu.sh
           git diff
-      - run: timeout 900 ./examples/qemu-single/run.sh 2>&1 | tail -40
+      - run: timeout 900 ./examples/qemu-single/run.sh 2>&1 | grep -E 'Memory:|nitramfs|Freeing|MCPFS_DEMO|panic|initramfs.gz|^[0-9]+$|Command line|x86/fpu|la57|5-level|TCG|CPU:'
         shell: bash -o pipefail {0}
       - if: always()
-        run: timeout 900 ./examples/qemu-multi/run.sh 2>&1 | tail -40
+        run: timeout 900 ./examples/qemu-multi/run.sh 2>&1 | grep -E 'Memory:|nitramfs|Freeing|MCPFS_DEMO|panic|initramfs.gz|^[0-9]+$|Command line|x86/fpu|la57|5-level|TCG|CPU:'
         shell: bash -o pipefail {0}
