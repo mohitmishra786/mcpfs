@@ -64,7 +64,7 @@ if mount_and fm "$M" stdio:// "$M" --resource 'data://items/42' -- python3 .ci/f
   cmd stat -c '%s %n' "$M/resources/data/static/bin" "$M/resources/data/static/hello.txt"
   cmd getfattr -d -m - "$M/tools/opt_int"
   echo "+ big sizes"; for n in 1 4091 4092 4093 8192 1000000 16777000 16777300; do printf '%s ' $n; timeout 60 "$T/big" --n $n | wc -c; done
-  echo "+ concurrent"; for i in 1 2 3 4 5 6 7 8 9 10; do "$T/opt_int" --n $i & done; wait
+  echo "+ concurrent"; pids=(); for i in 1 2 3 4 5 6 7 8 9 10; do "$T/opt_int" --n $i & pids+=($!); done; wait "${pids[@]}"
   echo "+ pipe json"; echo '{"n":5}' | "$T/opt_int"; echo "[rc=$?]"
   echo "+ via bash"; bash "$T/opt_int" --n 9; echo "[rc=$?]"
   echo "+ via symlink"; ln -s "$T/opt_int" "$work/link"; "$work/link" --n 10; echo "[rc=$?]"

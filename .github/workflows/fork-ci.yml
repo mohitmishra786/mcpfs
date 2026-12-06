@@ -40,3 +40,29 @@ jobs:
       - name: probe
         if: always() && hashFiles('.ci/probe.sh') != ''
         run: timeout 600 bash .ci/probe.sh
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q fuse3 pkg-config libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
+      - if: always()
+        run: cargo test --locked -p mcpfs-fusefs --test linux_mount -- --ignored
+      - if: always()
+        run: timeout 300 ./examples/fuse-multi/run.sh
+  qemu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-x86 busybox-static cpio pkg-config libssl-dev zstd
+          sudo chmod a+r /boot/vmlinuz-$(uname -r)
+          ls -l /boot/vmlinuz-$(uname -r)
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: timeout 900 ./examples/qemu-single/run.sh
+      - if: always()
+        run: timeout 900 ./examples/qemu-multi/run.sh
