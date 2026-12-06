@@ -1,0 +1,55 @@
+name: fork-ci
+on:
+  push:
+    branches-ignore: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q fuse3 pkg-config libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: test
+        run: cargo test --workspace --locked
+      - name: fmt
+        if: always()
+        run: cargo fmt --all -- --check
+      - name: clippy
+        if: always()
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: live fuse test
+        if: always()
+        run: cargo test --locked -p mcpfs-fusefs --test linux_mount -- --ignored
+      - name: demos
+        if: always()
+        run: timeout 300 ./examples/fuse-single/run.sh && timeout 300 ./examples/fuse-multi/run.sh
+      - name: end to end
+        if: always()
+        run: |
+          set +e
+          cargo build --locked --release -p mcpfs-fusefs
+          D=target/release/mcpfs-fusefs
+          npx -y @modelcontextprotocol/server-everything --help >/dev/null 2>&1 || true
+          for opts in "" "--request-timeout 15" "--request-timeout 3"; do
+            m=$(mktemp -d)
+            $D mount stdio:// "$m" $opts -- npx -y @modelcontextprotocol/server-everything stdio 2>/dev/null &
+            pid=$!
+            for i in $(seq 300); do mountpoint -q "$m" && break; sleep 0.2; done
+            echo "=== opts: '$opts'"
+            start=$(date +%s.%N)
+            "$m/tools/trigger-long-running-operation" --duration 8 --steps 2; echo " rc=$?"
+            echo "elapsed $(echo "$(date +%s.%N) - $start" | bc)"
+            "$m/tools/trigger-long-running-operation" --duration 4 --steps 2; echo " rc=$?"
+            fusermount3 -u "$m"; wait $pid
+          done
+          m=$(mktemp -d)
+          $D mount "$m" --server a stdio:// --request-timeout 15 --command npx -y @modelcontextprotocol/server-everything stdio --server b stdio:// --command npx -y @modelcontextprotocol/server-everything stdio 2>/dev/null &
+          pid=$!
+          for i in $(seq 300); do mountpoint -q "$m" && break; sleep 0.2; done
+          echo "=== named a (15s)"; "$m/a/tools/trigger-long-running-operation" --duration 8 --steps 2; echo " rc=$?"
+          echo "=== named b (default)"; "$m/b/tools/trigger-long-running-operation" --duration 8 --steps 2; echo " rc=$?"
+          fusermount3 -u "$m"; wait $pid
+          echo "=== bad value"; $D mount stdio:// "$(mktemp -d)" --request-timeout 0 -- true; echo "rc=$?"
