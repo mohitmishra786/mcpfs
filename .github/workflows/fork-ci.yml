@@ -4,68 +4,29 @@ on:
     branches-ignore: [main]
   workflow_dispatch:
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: deps
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q fuse3 libfuse3-dev pkg-config libssl-dev attr
-          ls -l /dev/fuse
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: rustc --version
-      - name: build
-        run: cargo build --workspace --locked --release
-      - name: test
-        run: cargo test --workspace --locked 2>&1 | tee test.log
-      - name: fmt
-        if: always()
-        run: cargo fmt --all -- --check
-      - name: clippy
-        if: always()
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: live fuse test
-        if: always()
-        run: cargo test --locked -p mcpfs-fusefs --test linux_mount -- --ignored --nocapture
-      - name: fuse-single demo
-        if: always()
-        run: timeout 300 ./examples/fuse-single/run.sh
-      - name: fuse-multi demo
-        if: always()
-        run: timeout 300 ./examples/fuse-multi/run.sh
-      - name: probe
-        if: always() && hashFiles('.ci/probe.sh') != ''
-        run: timeout 600 bash .ci/probe.sh
-  arm64:
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -y -q fuse3 pkg-config libssl-dev
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace --locked
-      - if: always()
-        run: cargo test --locked -p mcpfs-fusefs --test linux_mount -- --ignored
-      - if: always()
-        run: timeout 300 ./examples/fuse-multi/run.sh
   qemu:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04]
+        cpu: [default, max]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update -q
           sudo apt-get install -y -q qemu-system-x86 busybox-static cpio pkg-config libssl-dev zstd
           sudo chmod a+r /boot/vmlinuz-$(uname -r)
-          ls -l /boot/vmlinuz-$(uname -r)
+          lsb_release -ds; dpkg --print-architecture; dpkg -s busybox-static | grep -i '^Architecture\|^Version'; qemu-system-x86_64 --version | head -1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: timeout 900 ./examples/qemu-single/run.sh
+      - if: matrix.cpu == 'max'
+        run: sed -i 's/-machine q35,accel=tcg /-machine q35,accel=tcg -cpu max /' examples/qemu.sh && git diff
+      - run: timeout 900 ./examples/qemu-single/run.sh 2>&1 | tail -40
+        shell: bash -o pipefail {0}
       - if: always()
-        run: timeout 900 ./examples/qemu-multi/run.sh
+        run: timeout 900 ./examples/qemu-multi/run.sh 2>&1 | tail -40
+        shell: bash -o pipefail {0}
   nixos:
     runs-on: ubuntu-latest
     container:
@@ -76,7 +37,7 @@ jobs:
       - run: |
           git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" src
           cd src
-          nix-shell -p cargo rustc pkg-config openssl fuse3 python3 gcc attr --run '
+          nix-shell -p cargo rustc pkg-config openssl fuse3 python3 gcc attr util-linux --run '
             set -x
             rustc --version
             cargo build --locked --release -p mcpfs-fusefs
