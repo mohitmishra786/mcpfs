@@ -1,0 +1,42 @@
+name: fork-ci
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: deps
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q fuse3 libfuse3-dev pkg-config libssl-dev attr
+          ls -l /dev/fuse
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: rustc --version
+      - name: build
+        run: cargo build --workspace --locked --release
+      - name: test
+        run: cargo test --workspace --locked 2>&1 | tee test.log
+      - name: fmt
+        if: always()
+        run: cargo fmt --all -- --check
+      - name: clippy
+        if: always()
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: live fuse test
+        if: always()
+        run: cargo test --locked -p mcpfs-fusefs --test linux_mount -- --ignored --nocapture
+      - name: fuse-single demo
+        if: always()
+        run: timeout 300 ./examples/fuse-single/run.sh
+      - name: fuse-multi demo
+        if: always()
+        run: timeout 300 ./examples/fuse-multi/run.sh
+      - name: probe
+        if: always() && hashFiles('.ci/probe.sh') != ''
+        run: timeout 600 bash .ci/probe.sh
