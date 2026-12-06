@@ -19,7 +19,6 @@ jobs:
           lsb_release -ds; dpkg --print-architecture; dpkg -s busybox-static | grep -i '^Architecture\|^Version'; qemu-system-x86_64 --version | head -1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: git log --oneline -2 && git diff HEAD~1 --stat
       - run: timeout 900 ./examples/qemu-single/run.sh 2>&1 | tail -25
         shell: bash -o pipefail {0}
       - if: always()
