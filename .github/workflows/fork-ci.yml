@@ -1,0 +1,27 @@
+name: fork-ci
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+jobs:
+  qemu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-x86 busybox-static cpio pkg-config libssl-dev zstd
+          sudo chmod a+r /boot/vmlinuz-$(uname -r)
+          lsb_release -ds; dpkg --print-architecture; dpkg -s busybox-static | grep -i '^Architecture\|^Version'; qemu-system-x86_64 --version | head -1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: git log --oneline -2 && git diff HEAD~1 --stat
+      - run: timeout 900 ./examples/qemu-single/run.sh 2>&1 | tail -25
+        shell: bash -o pipefail {0}
+      - if: always()
+        run: timeout 900 ./examples/qemu-multi/run.sh 2>&1 | tail -25
+        shell: bash -o pipefail {0}
